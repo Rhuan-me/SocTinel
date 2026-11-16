@@ -1,0 +1,36 @@
+# Variáveis de ambiente e segredos (NUNCA subir no Git)
+.env
+.env.local
+*.key
+
+# Ambiente virtual Python
+venv/
+.venv/
+env/
+
+# Cache e compilados do Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Testes e cobertura (Pytest)
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Saídas e imagens geradas localmente nos testes
+saida_teste.png
+*.png
+*.jpg
+*.jpeg
+
+# IDEs e editores (VS Code, PyCharm, etc.)
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Arquivos temporários do sistema operacional
+.DS_Store
+Thumbs.db
