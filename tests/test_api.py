@@ -36,3 +36,29 @@ def test_chat_endpoint_success_multimodal(mock_analisar, mock_gerar_imagem):
     dados = response.json()
     assert dados["analise_texto"] == "Isole o host via EDR imediatamente."
     assert dados["imagem_base64"] is not None
+
+@patch("app.api.routes.ImageService.gerar_imagem")
+@patch("app.api.routes.LLMService.analisar_incidente")
+def test_chat_endpoint_modo_executivo_e_fallback_imagem(mock_analisar, mock_gerar_imagem):
+    """Garante que o texto seja entregue mesmo se a API gratuita de imagem falhar."""
+    mock_analisar.return_value = SOCResponse(
+        analise_texto="Impacto financeiro mitigado com ativação de MFA corporativo.",
+        prompt_imagem="Corporate risk management infographic",
+    )
+    mock_gerar_imagem.side_effect = RuntimeError("Timeout na API gratuita de imagem")
+
+    response = client.post(
+        "/api/v1/chat",
+        json={
+            "mensagem": "Resuma o risco de phishing para a diretoria.",
+            "modo": "resumo_executivo",
+            "gerar_imagem": True,
+        },
+    )
+
+    assert response.status_code == 200
+    dados = response.json()
+    assert dados["modo_utilizado"] == "resumo_executivo"
+    assert "Impacto financeiro" in dados["analise_texto"]
+    assert dados["imagem_base64"] is None
+    assert dados["aviso_midia"] is not None

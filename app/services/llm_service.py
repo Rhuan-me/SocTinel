@@ -3,14 +3,32 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 from app.core.config import GEMINI_API_KEY, SYSTEM_PROMPT
-from app.schemas.chat import MessageItem
+from app.schemas.chat import MessageItem, ModoOperacao
+
+INSTRUCOES_POR_MODO: dict[ModoOperacao, str] = {
+    "triagem_tecnica": (
+        "MODO TRIAGEM TÉCNICA (Analista SOC N1/N2): Forneça análise técnica profunda, "
+        "mapeamento MITRE ATT&CK, Indicadores de Comprometimento (IoCs) e comandos/passos de contenção NIST. "
+        "Para o prompt_imagem, descreva um diagrama técnico de arquitetura de rede ou fluxo de ataque isométrico."
+    ),
+    "resumo_executivo": (
+        "MODO RESUMO EXECUTIVO (CISO / Gestão): Traduza o risco técnico para impacto de negócio, "
+        "criticidade, SLA recomendado e decisões estratégicas, evitando jargão excessivo. "
+        "Para o prompt_imagem, descreva um infográfico corporativo limpo de gestão de riscos e proteção de dados."
+    ),
+    "conscientizacao": (
+        "MODO CONSCIENTIZAÇÃO (Colaboradores): Explique a ameaça em linguagem acessível, "
+        "com sinais de alerta práticos e boas práticas no dia a dia. "
+        "Para o prompt_imagem, descreva uma ilustração educativa amigável de segurança digital e prevenção."
+    ),
+}
 
 class SOCResponse(BaseModel):
     analise_texto: str = Field(
-        description="Explicação técnica detalhada, recomendações defensivas e passos de mitigação em Português."
+        description="Explicação estruturada em Português adaptada ao modo de operação solicitado."
     )
     prompt_imagem: str = Field(
-        description="Descrição visual detalhada em INGLÊS para gerar um diagrama ou ilustração conceitual sobre o tema."
+        description="Descrição visual detalhada em INGLÊS coerente com o estilo do modo solicitado."
     )
 
 class LLMService:
@@ -21,15 +39,24 @@ class LLMService:
         self.model = "gemini-3.8-flash"
 
     def analisar_incidente(
-        self, mensagem_delimitada: str, historico: List[MessageItem] | None = None
+        self,
+        mensagem_delimitada: str,
+        modo: ModoOperacao = "triagem_tecnica",
+        historico: List[MessageItem] | None = None,
     ) -> SOCResponse:
+        diretriz_modo = INSTRUCOES_POR_MODO[modo]
         contexto_formatado = ""
+
         if historico:
-            ultimas_mensagens = historico[-6:]  # Mantém as últimas 3 trocas para economizar tokens
+            ultimas_mensagens = historico[-6:]
             linhas = [f"{msg.role.upper()}: {msg.content}" for msg in ultimas_mensagens]
             contexto_formatado = "Histórico recente da investigação:\n" + "\n".join(linhas) + "\n\n"
 
-        prompt_completo = f"{contexto_formatado}Nova consulta:\n{mensagem_delimitada}"
+        prompt_completo = (
+            f"Diretriz de Perfil:\n{diretriz_modo}\n\n"
+            f"{contexto_formatado}"
+            f"Nova consulta:\n{mensagem_delimitada}"
+        )
 
         response = self.client.models.generate_content(
             model=self.model,
