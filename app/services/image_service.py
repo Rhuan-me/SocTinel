@@ -10,7 +10,7 @@ class ImageService:
         prompt_codificado = urllib.parse.quote(prompt_ingles)
         url = f"{self.base_url}/{prompt_codificado}?width=1024&height=768&nologo=true"
 
-        response = requests.get(url, timeout=60)
+        response = requests.get(url, timeout=30)
         response.raise_for_status()
         
         return response.content

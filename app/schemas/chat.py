@@ -10,7 +10,7 @@ class MessageItem(BaseModel):
 class ChatRequest(BaseModel):
     mensagem: str = Field(
         ...,
-        min_length=3,
+        min_length=1,
         max_length=2000,
         description="Pergunta, alerta ou log de segurança enviado pelo analista."
     )
