@@ -2,8 +2,14 @@ from typing import List
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, Field
-from app.core.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS, GEMINI_MODEL
+from app.core.config import (
+    GEMINI_API_KEY,
+    GEMINI_FALLBACK_MODELS,
+    GEMINI_MODEL,
+    OLLAMA_BASE_URL,
+)
 from app.schemas.chat import MessageItem, ModoOperacao
+from app.services.ollama_client import gerar_json_ollama
 
 
 INSTRUCOES_POR_MODO: dict[ModoOperacao, str] = {
@@ -38,13 +44,17 @@ class SOCResponse(BaseModel):
 
 class LLMService:
     def __init__(self):
-        if not GEMINI_API_KEY:
-            raise ValueError("GEMINI_API_KEY não configurada no arquivo .env")
-        self.client = genai.Client(
-            api_key=GEMINI_API_KEY,
-            http_options=types.HttpOptions(
-                retry_options=types.HttpRetryOptions(attempts=2)
-            ),
+        if not GEMINI_API_KEY and not OLLAMA_BASE_URL:
+            raise ValueError("Configure GEMINI_API_KEY ou OLLAMA_BASE_URL no arquivo .env")
+        self.client = (
+            genai.Client(
+                api_key=GEMINI_API_KEY,
+                http_options=types.HttpOptions(
+                    retry_options=types.HttpRetryOptions(attempts=2)
+                ),
+            )
+            if GEMINI_API_KEY
+            else None
         )
         self.model = GEMINI_MODEL
         self.models = GEMINI_FALLBACK_MODELS
@@ -97,22 +107,39 @@ class LLMService:
         )
 
         ultimo_erro: Exception | None = None
-        for modelo in self.models:
-            try:
-                response = self.client.models.generate_content(
-                    model=modelo,
-                    contents=prompt_completo,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=SOCResponse,
-                        temperature=0.3,
-                    ),
-                )
-                return SOCResponse.model_validate_json(response.text)
-            except errors.APIError as e:
-                ultimo_erro = e
-                if e.code in (404, 429, 500, 502, 503, 504):
-                    continue
-                raise
+        if self.client is not None:
+            for modelo in self.models:
+                try:
+                    response = self.client.models.generate_content(
+                        model=modelo,
+                        contents=prompt_completo,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=SOCResponse,
+                            temperature=0.3,
+                        ),
+                    )
+                    return SOCResponse.model_validate_json(response.text)
+                except errors.APIError as e:
+                    ultimo_erro = e
+                    if e.code in (404, 429, 500, 502, 503, 504):
+                        continue
+                    break
+                except Exception as e:
+                    ultimo_erro = e
+                    break
 
-        raise ultimo_erro  # type: ignore[misc]
+        if OLLAMA_BASE_URL:
+            prompt_conciso = (
+                prompt_completo
+                + "\n\nIMPORTANTE: Seja objetivo e direto (máximo de 3 a 5 tópicos práticos em analise_texto "
+                "e até 20 palavras em prompt_imagem)."
+            )
+            return gerar_json_ollama(
+                prompt=prompt_conciso,
+                schema_cls=SOCResponse,
+                temperature=0.3,
+                max_tokens=550,
+            )
+
+        raise ultimo_erro or RuntimeError("Nenhum provedor de IA disponível.")

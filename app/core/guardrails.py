@@ -3,7 +3,8 @@ from functools import lru_cache
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel
-from app.core.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS
+from app.core.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS, OLLAMA_BASE_URL
+from app.services.ollama_client import gerar_json_ollama
 
 PADROES_BLOQUEADOS = [
     r"gere?\s+(um\s+)?(ransomware|malware|keylogger|trojan|exploit|payload)",
@@ -73,16 +74,8 @@ def validar_dominio_gemini(texto: str) -> bool:
     """
     Passo 2 do fluxo: pergunta ao Gemini em formato JSON estrito
     ({"resposta": "sim"} ou {"resposta": "Não"}) se o prompt pertence ao domínio.
+    Caso o Gemini falhe ou esteja indisponível, faz fallback automático para o servidor Ollama.
     """
-    if not GEMINI_API_KEY:
-        return True
-
-    client = genai.Client(
-        api_key=GEMINI_API_KEY,
-        http_options=types.HttpOptions(
-            retry_options=types.HttpRetryOptions(attempts=2)
-        ),
-    )
     prompt_validacao = (
         f"Esse prompt [{texto}] está dentro do domínio de cibersegurança defensiva, "
         "segurança da informação, resposta a incidentes (SOC/Blue Team) ou "
@@ -90,34 +83,49 @@ def validar_dominio_gemini(texto: str) -> bool:
         'seguindo estritamente a estrutura {"resposta": "sim"} ou {"resposta": "Não"}.'
     )
 
-    ultimo_erro: Exception | None = None
-    for modelo in GEMINI_FALLBACK_MODELS:
+    if GEMINI_API_KEY:
         try:
-            response = client.models.generate_content(
-                model=modelo,
-                contents=prompt_validacao,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=ValidacaoDominioJSON,
-                    temperature=0.0,
+            client = genai.Client(
+                api_key=GEMINI_API_KEY,
+                http_options=types.HttpOptions(
+                    retry_options=types.HttpRetryOptions(attempts=2)
                 ),
             )
-            resultado = ValidacaoDominioJSON.model_validate_json(response.text)
-            return resultado.resposta.strip().lower() == "sim"
-        except errors.APIError as e:
-            ultimo_erro = e
-            if e.code in (404, 429, 500, 502, 503, 504):
-                continue
-            raise
+            for modelo in GEMINI_FALLBACK_MODELS:
+                try:
+                    response = client.models.generate_content(
+                        model=modelo,
+                        contents=prompt_validacao,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=ValidacaoDominioJSON,
+                            temperature=0.0,
+                        ),
+                    )
+                    resultado = ValidacaoDominioJSON.model_validate_json(response.text)
+                    return resultado.resposta.strip().lower() == "sim"
+                except errors.APIError as e:
+                    if e.code in (404, 429, 500, 502, 503, 504):
+                        continue
+                    break
+        except Exception:
+            pass
 
-    if ultimo_erro:
-        raise ultimo_erro
+    if OLLAMA_BASE_URL:
+        resultado = gerar_json_ollama(
+            prompt=prompt_validacao,
+            schema_cls=ValidacaoDominioJSON,
+            temperature=0.0,
+            max_tokens=32,
+        )
+        return resultado.resposta.strip().lower() == "sim"
+
     return True
 
 
 def validar_entrada_usuario(texto: str) -> str:
     """
-    Executa a esteira completa de validação (Regex -> Passo 1.1 BERT -> Passo 2 Gemini JSON)
+    Executa a esteira completa de validação (Regex -> Passo 1.1 BERT -> Passo 2 Gemini/Ollama JSON)
     e encapsula a entrada aprovada contra prompt injection.
     """
     texto_limpo = texto.strip()
@@ -133,7 +141,7 @@ def validar_entrada_usuario(texto: str) -> str:
     if not aprovado_bert:
         raise GuardrailViolationError(MENSAGEM_REJEICAO_POLIDA)
 
-    # 3. Passo 2: Validação semântica de domínio via Gemini JSON
+    # 3. Passo 2: Validação semântica de domínio via Gemini JSON (com fallback Ollama)
     if not validar_dominio_gemini(texto_limpo):
         raise GuardrailViolationError(MENSAGEM_REJEICAO_POLIDA)
 

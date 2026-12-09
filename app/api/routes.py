@@ -56,7 +56,7 @@ def interagir_chatbot(request: ChatRequest):
     except Exception as e:
         raise HTTPException(
             status_code=502,
-            detail=f"Falha na comunicação com o Gemini: {str(e)}",
+            detail=f"Falha na comunicação com os provedores de IA (Gemini e servidor local Ollama): {str(e)}",
         )
 
     # Geração Multimodal (Pollinations.ai) com Degradação Graciosa

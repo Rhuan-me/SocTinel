@@ -3,8 +3,9 @@ from typing import List
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import errors, types
-from app.core.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS
+from app.core.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS, OLLAMA_BASE_URL
 from app.schemas.chat import ModoOperacao
+from app.services.ollama_client import gerar_json_ollama
 
 
 TERMOS_DOMINIO = [
@@ -90,12 +91,12 @@ def avaliar_qualidade_resposta(
 ) -> QualityMetrics:
     """
     Etapa de Avaliação Pós-Resposta (LLM-as-a-Judge + verificação NLI com ChromaDB):
-    Submete a resposta gerada a uma segunda chamada LLM para auditar se o texto
-    se sustenta nos chunks recuperados do ChromaDB e atende ao domínio.
+    Submete a resposta gerada a uma segunda chamada LLM (Gemini ou fallback Ollama)
+    para auditar se o texto se sustenta nos chunks recuperados do ChromaDB e atende ao domínio.
     """
     prompt_valido = len(prompt_imagem.strip().split()) >= 6
 
-    if not GEMINI_API_KEY:
+    if not GEMINI_API_KEY and not OLLAMA_BASE_URL:
         return _avaliacao_heuristica_fallback(analise_texto, prompt_imagem, chunks_contexto, modo)
 
     contexto_rag = "\n".join(chunks_contexto) if chunks_contexto else "Sem chunks específicos recuperados."
@@ -116,51 +117,63 @@ Resposta gerada pelo assistente (Hipótese a avaliar):
 Responda estritamente no formato JSON especificado.
 """
 
-    try:
-        client = genai.Client(
-            api_key=GEMINI_API_KEY,
-            http_options=types.HttpOptions(
-                retry_options=types.HttpRetryOptions(attempts=2)
-            ),
-        )
-        response = None
-        for modelo in GEMINI_FALLBACK_MODELS:
-            try:
-                response = client.models.generate_content(
-                    model=modelo,
-                    contents=prompt_juiz,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=JudgeOutputJSON,
-                        temperature=0.0,
-                    ),
-                )
-                break
-            except errors.APIError as e:
-                if e.code in (404, 429, 500, 502, 503, 504):
-                    continue
-                raise
+    julgamento: JudgeOutputJSON | None = None
 
-        if response is None:
-            return _avaliacao_heuristica_fallback(analise_texto, prompt_imagem, chunks_contexto, modo)
+    if GEMINI_API_KEY:
+        try:
+            client = genai.Client(
+                api_key=GEMINI_API_KEY,
+                http_options=types.HttpOptions(
+                    retry_options=types.HttpRetryOptions(attempts=2)
+                ),
+            )
+            for modelo in GEMINI_FALLBACK_MODELS:
+                try:
+                    response = client.models.generate_content(
+                        model=modelo,
+                        contents=prompt_juiz,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=JudgeOutputJSON,
+                            temperature=0.0,
+                        ),
+                    )
+                    julgamento = JudgeOutputJSON.model_validate_json(response.text)
+                    break
+                except errors.APIError as e:
+                    if e.code in (404, 429, 500, 502, 503, 504):
+                        continue
+                    break
+        except Exception:
+            julgamento = None
 
-        julgamento = JudgeOutputJSON.model_validate_json(response.text)
+    if julgamento is None and OLLAMA_BASE_URL:
+        try:
+            julgamento = gerar_json_ollama(
+                prompt=prompt_juiz,
+                schema_cls=JudgeOutputJSON,
+                temperature=0.0,
+                max_tokens=120,
+            )
+        except Exception:
+            julgamento = None
 
-        criterios = [
-            julgamento.aderencia_dominio,
-            julgamento.acionabilidade,
-            prompt_valido,
-            julgamento.sustentado_no_contexto_nli,
-        ]
-        score = round(sum(criterios) / len(criterios), 2)
-
-        return QualityMetrics(
-            score_geral=score,
-            aderencia_dominio=julgamento.aderencia_dominio,
-            acionabilidade=julgamento.acionabilidade,
-            prompt_visual_valido=prompt_valido,
-            sustentado_no_contexto_nli=julgamento.sustentado_no_contexto_nli,
-            justificativa_juiz=julgamento.justificativa_juiz,
-        )
-    except Exception:
+    if julgamento is None:
         return _avaliacao_heuristica_fallback(analise_texto, prompt_imagem, chunks_contexto, modo)
+
+    criterios = [
+        julgamento.aderencia_dominio,
+        julgamento.acionabilidade,
+        prompt_valido,
+        julgamento.sustentado_no_contexto_nli,
+    ]
+    score = round(sum(criterios) / len(criterios), 2)
+
+    return QualityMetrics(
+        score_geral=score,
+        aderencia_dominio=julgamento.aderencia_dominio,
+        acionabilidade=julgamento.acionabilidade,
+        prompt_visual_valido=prompt_valido,
+        sustentado_no_contexto_nli=julgamento.sustentado_no_contexto_nli,
+        justificativa_juiz=julgamento.justificativa_juiz,
+    )
