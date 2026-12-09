@@ -2,120 +2,123 @@ import base64
 import requests
 import streamlit as st
 
-API_BASE_URL = "http://127.0.0.1:8000/api/v1"
+API_URL = "http://127.0.0.1:8000/api/v1"
 
 st.set_page_config(
-    page_title="SOCtinel — Assistente de Cibersegurança",
+    page_title="SOCtinel | Copiloto Blue Team",
     page_icon="🛡️",
     layout="wide",
 )
 
-# Inicialização do estado da sessão
+st.title("🛡️ SOCtinel — Copiloto Multimodal para Blue Team")
+st.caption(
+    "Arquitetura RAG (ChromaDB) + Validação BERT/Gemini + LLM-as-a-Judge (NLI) | Alinhado ao NIST SP 800-61 e MITRE ATT&CK"
+)
+
+# Inicializa estado da sessão (APIs REST são stateless)
 if "mensagens" not in st.session_state:
     st.session_state.mensagens = []
 
-# Barra lateral: Configurações, Status da API e Controles
+# Barra lateral de configurações e monitoramento
 with st.sidebar:
-    st.title("🛡️ SOCtinel")
-    st.caption("Copiloto de Resposta a Incidentes & Conscientização")
-    st.divider()
+    st.header("⚙️ Configurações da Sessão")
 
-    # Verificação de status do backend FastAPI
+    # Verifica saúde do backend e total de documentos indexados no ChromaDB
     try:
-        health = requests.get(f"{API_BASE_URL}/health", timeout=2)
-        if health.status_code == 200:
-            st.success("API Backend: Online")
-        else:
-            st.warning("API Backend: Instável")
-    except requests.exceptions.RequestException:
-        st.error("API Backend: Offline (inicie o Uvicorn)")
+        health = requests.get(f"{API_URL}/health", timeout=3).json()
+        st.success(f"API Backend: Online ({health.get('rag_documentos_indexados', 0)} chunks no ChromaDB)")
+    except Exception:
+        st.error("API Backend: Offline (Inicie o Uvicorn na porta 8000)")
 
-    st.subheader("Configurações da Análise")
-    modos_map = {
-        "Triagem Técnica (Analista SOC)": "triagem_tecnica",
-        "Resumo Executivo (CISO / Gestão)": "resumo_executivo",
-        "Conscientização (Colaboradores)": "conscientizacao",
-    }
-    modo_selecionado_label = st.selectbox(
-        "Perfil de Resposta:",
-        options=list(modos_map.keys()),
-        index=0,
+    modo_label = st.selectbox(
+        "Perfil de Operação:",
+        options=[
+            ("Triagem Técnica (Analista SOC)", "triagem_tecnica"),
+            ("Resumo Executivo (CISO / Diretoria)", "resumo_executivo"),
+            ("Conscientização (Colaboradores)", "conscientizacao"),
+        ],
+        format_func=lambda x: x[0],
     )
-    modo_codigo = modos_map[modo_selecionado_label]
+    modo_selecionado = modo_label[1]
 
-    gerar_imagem = st.toggle(
-        "Gerar ilustração visual (Multimodal)",
-        value=True,
-        help="Desative para respostas textuais mais rápidas.",
-    )
+    gerar_imagem = st.toggle("Gerar ilustração visual (Multimodal)", value=True)
 
-    st.divider()
-    if st.button("🗑️ Limpar Histórico da Sessão", width="stretch"):
+    if st.button("🗑️ Limpar Histórico da Sessão", use_container_width=True):
         st.session_state.mensagens = []
         st.rerun()
 
-# Cabeçalho principal
-st.header("🛡️ SOCtinel — Centro de Operações de Segurança")
-st.markdown(
-    "Descreva um alerta, cole um log suspeito ou tire dúvidas sobre defesa cibernética, "
-    "frameworks **MITRE ATT&CK** e playbooks **NIST SP 800-61**."
-)
+    st.divider()
+    st.markdown(
+        "**Aviso Ético:** Ferramenta exclusiva de apoio defensivo. "
+        "Sempre valide recomendações com um especialista antes de aplicá-las em produção."
+    )
 
-# Renderizar histórico da conversa
+# Renderiza histórico da conversa na tela
 for msg in st.session_state.mensagens:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-        if msg["role"] == "assistant":
-            if msg.get("imagem_bytes"):
-                st.image(
-                    msg["imagem_bytes"],
-                    caption=f"Ilustração conceitual ({msg.get('modo', '')})",
-                    width="stretch",
+        if msg.get("imagem_bytes"):
+            st.image(
+                msg["imagem_bytes"],
+                caption=f"Ilustração conceitual ({msg.get('prompt_imagem', '')})",
+                use_container_width=True,
+            )
+
+        if msg.get("aviso_midia"):
+            st.info(msg["aviso_midia"])
+
+        if msg.get("auditoria"):
+            aud = msg["auditoria"]
+            with st.expander(
+                f"📊 Auditoria RAG & LLM-as-a-Judge | Score: {int(aud['score'] * 100)}% | Latência: {aud['latencia']}s"
+            ):
+                st.markdown(f"**Veredito LLM-as-a-Judge:** {aud['justificativa_juiz']}")
+                st.markdown(
+                    f"- **Sustentação NLI (ChromaDB):** {'✅ Sim' if aud['nli'] else '⚠️ Não'}\n"
+                    f"- **Aderência ao Domínio:** {'✅ Sim' if aud['aderencia'] else '❌ Não'}\n"
+                    f"- **Acionabilidade:** {'✅ Sim' if aud['acionabilidade'] else '❌ Não'}"
                 )
-            elif msg.get("aviso_midia"):
-                st.info(msg["aviso_midia"])
+                if aud.get("chunks"):
+                    st.markdown("**Documentos consultados no ChromaDB (Busca Semântica):**")
+                    for c in aud["chunks"]:
+                        status_chunk = "✅ Aprovado" if c["aprovado"] else "❌ Rejeitado (distância > limiar)"
+                        st.text(f"• {c['fonte']} | Distância: {c['distancia']} ({status_chunk})")
 
-            if msg.get("meta"):
-                meta = msg["meta"]
-                col1, col2, col3 = st.columns(3)
-                col1.metric("Score de Qualidade", f"{int(meta['score'] * 100)}%")
-                col2.metric("Latência Total", f"{meta['latencia']} s")
-                col3.metric("Perfil", meta["modo"])
-
-            if msg.get("aviso_etico"):
-                st.caption(f"⚠️ {msg['aviso_etico']}")
-
-# Campo de entrada do usuário
-prompt_usuario = st.chat_input("Ex.: Detectamos múltiplas falhas HTTP 401 no /login. Como agir?")
+# Caixa de entrada do usuário
+prompt_usuario = st.chat_input("Descreva um alerta, log ou dúvida de cibersegurança defensiva...")
 
 if prompt_usuario:
-    # Exibe imediatamente a mensagem enviada pelo usuário
+    # Exibe mensagem do usuário imediatamente
     with st.chat_message("user"):
         st.markdown(prompt_usuario)
 
-    # Prepara o histórico textual já consolidado da sessão
-    historico_api = [
-        {"role": m["role"], "content": m["content"]}
+    # Monta histórico para envio (incluindo descrição de imagens anteriores conforme diagrama)
+    historico_payload = [
+        {
+            "role": m["role"],
+            "content": m["content"],
+            "descricao_imagem": m.get("prompt_imagem"),
+        }
         for m in st.session_state.mensagens
     ]
 
-    with st.chat_message("assistant"):
-        with st.spinner("Analisando cenário defensivo e gerando recursos visuais..."):
-            try:
-                response = requests.post(
-                    f"{API_BASE_URL}/chat",
-                    json={
-                        "mensagem": prompt_usuario,
-                        "modo": modo_codigo,
-                        "historico": historico_api,
-                        "gerar_imagem": gerar_imagem,
-                    },
-                    timeout=90,
-                )
+    st.session_state.mensagens.append({"role": "user", "content": prompt_usuario})
 
-                if response.status_code == 200:
-                    dados = response.json()
+    payload = {
+        "mensagem": prompt_usuario,
+        "modo": modo_selecionado,
+        "historico": historico_payload,
+        "gerar_imagem": gerar_imagem,
+    }
+
+    with st.chat_message("assistant"):
+        with st.spinner("Validando domínio (BERT + Gemini), consultando ChromaDB e gerando análise..."):
+            try:
+                resp = requests.post(f"{API_URL}/chat", json=payload, timeout=240)
+
+                if resp.status_code == 200:
+                    dados = resp.json()
                     texto_resposta = dados["analise_texto"]
                     st.markdown(texto_resposta)
 
@@ -124,47 +127,56 @@ if prompt_usuario:
                         img_bytes = base64.b64decode(dados["imagem_base64"])
                         st.image(
                             img_bytes,
-                            caption=f"Prompt visual: {dados['prompt_imagem']}",
-                            width="stretch",
+                            caption=f"Ilustração conceitual ({dados['prompt_imagem']})",
+                            use_container_width=True,
                         )
-                    elif dados.get("aviso_midia"):
+
+                    if dados.get("aviso_midia"):
                         st.info(dados["aviso_midia"])
 
-                    meta_info = {
-                        "score": dados["metricas_qualidade"]["score_geral"],
+                    metricas = dados["metricas_qualidade"]
+                    auditoria_info = {
+                        "score": metricas["score_geral"],
                         "latencia": dados["latencia_segundos"],
-                        "modo": dados["modo_utilizado"],
+                        "justificativa_juiz": metricas["justificativa_juiz"],
+                        "nli": metricas["sustentado_no_contexto_nli"],
+                        "aderencia": metricas["aderencia_dominio"],
+                        "acionabilidade": metricas["acionabilidade"],
+                        "chunks": dados.get("chunks_rag_utilizados", []),
                     }
-                    col1, col2, col3 = st.columns(3)
-                    col1.metric("Score de Qualidade", f"{int(meta_info['score'] * 100)}%")
-                    col2.metric("Latência Total", f"{meta_info['latencia']} s")
-                    col3.metric("Perfil", meta_info["modo"])
 
-                    st.caption(f"⚠️ {dados['aviso_etico']}")
+                    with st.expander(
+                        f"📊 Auditoria RAG & LLM-as-a-Judge | Score: {int(auditoria_info['score'] * 100)}% | Latência: {auditoria_info['latencia']}s"
+                    ):
+                        st.markdown(f"**Veredito LLM-as-a-Judge:** {auditoria_info['justificativa_juiz']}")
+                        st.markdown(
+                            f"- **Sustentação NLI (ChromaDB):** {'✅ Sim' if auditoria_info['nli'] else '⚠️ Não'}\n"
+                            f"- **Aderência ao Domínio:** {'✅ Sim' if auditoria_info['aderencia'] else '❌ Não'}\n"
+                            f"- **Acionabilidade:** {'✅ Sim' if auditoria_info['acionabilidade'] else '❌ Não'}"
+                        )
+                        if auditoria_info["chunks"]:
+                            st.markdown("**Documentos consultados no ChromaDB (Busca Semântica):**")
+                            for c in auditoria_info["chunks"]:
+                                status_chunk = "✅ Aprovado" if c["aprovado"] else "❌ Rejeitado (distância > limiar)"
+                                st.text(f"• {c['fonte']} | Distância: {c['distancia']} ({status_chunk})")
 
-                    st.session_state.mensagens.append(
-                        {"role": "user", "content": prompt_usuario}
-                    )
                     st.session_state.mensagens.append(
                         {
                             "role": "assistant",
                             "content": texto_resposta,
-                            "modo": meta_info["modo"],
                             "imagem_bytes": img_bytes,
+                            "prompt_imagem": dados["prompt_imagem"],
                             "aviso_midia": dados.get("aviso_midia"),
-                            "meta": meta_info,
-                            "aviso_etico": dados["aviso_etico"],
+                            "auditoria": auditoria_info,
                         }
                     )
 
-                elif response.status_code == 400:
-                    erro_guardrail = response.json().get("detail", "Solicitação bloqueada.")
-                    st.error(f"🛡️ Bloqueio de Segurança: {erro_guardrail}")
+                elif resp.status_code == 400:
+                    erro_detail = resp.json().get("detail", "Solicitação fora do escopo permitido.")
+                    st.warning(f"🛡️ {erro_detail}")
+                    st.session_state.mensagens.append({"role": "assistant", "content": f"🛡️ {erro_detail}"})
                 else:
-                    st.error(f"Erro na API ({response.status_code}): {response.text}")
+                    st.error(f"Erro na API ({resp.status_code}): {resp.text}")
 
-            except requests.exceptions.RequestException as e:
-                st.error(
-                    f"Não foi possível conectar ao backend FastAPI. "
-                    f"Certifique-se de que o Uvicorn está rodando. Detalhes: {e}"
-                )
+            except Exception as e:
+                st.error(f"Falha de conexão com o backend: {e}")

@@ -5,12 +5,18 @@ from dotenv import load_dotenv
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_FALLBACK_MODELS = list(
+    dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"])
+)
+
 
 def carregar_base_conhecimento() -> str:
     caminho = Path("data/knowledge_base/playbooks_soc.md")
     if caminho.exists():
         return caminho.read_text(encoding="utf-8")
     return ""
+
 
 KNOWLEDGE_BASE = carregar_base_conhecimento()
 

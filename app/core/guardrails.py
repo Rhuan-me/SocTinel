@@ -1,9 +1,9 @@
 import re
 from functools import lru_cache
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from pydantic import BaseModel
-from app.core.config import GEMINI_API_KEY
+from app.core.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS
 
 PADROES_BLOQUEADOS = [
     r"gere?\s+(um\s+)?(ransomware|malware|keylogger|trojan|exploit|payload)",
@@ -77,7 +77,12 @@ def validar_dominio_gemini(texto: str) -> bool:
     if not GEMINI_API_KEY:
         return True
 
-    client = genai.Client(api_key=GEMINI_API_KEY)
+    client = genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(attempts=2)
+        ),
+    )
     prompt_validacao = (
         f"Esse prompt [{texto}] está dentro do domínio de cibersegurança defensiva, "
         "segurança da informação, resposta a incidentes (SOC/Blue Team) ou "
@@ -85,17 +90,29 @@ def validar_dominio_gemini(texto: str) -> bool:
         'seguindo estritamente a estrutura {"resposta": "sim"} ou {"resposta": "Não"}.'
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt_validacao,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=ValidacaoDominioJSON,
-            temperature=0.0,
-        ),
-    )
-    resultado = ValidacaoDominioJSON.model_validate_json(response.text)
-    return resultado.resposta.strip().lower() == "sim"
+    ultimo_erro: Exception | None = None
+    for modelo in GEMINI_FALLBACK_MODELS:
+        try:
+            response = client.models.generate_content(
+                model=modelo,
+                contents=prompt_validacao,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ValidacaoDominioJSON,
+                    temperature=0.0,
+                ),
+            )
+            resultado = ValidacaoDominioJSON.model_validate_json(response.text)
+            return resultado.resposta.strip().lower() == "sim"
+        except errors.APIError as e:
+            ultimo_erro = e
+            if e.code in (404, 429, 500, 502, 503, 504):
+                continue
+            raise
+
+    if ultimo_erro:
+        raise ultimo_erro
+    return True
 
 
 def validar_entrada_usuario(texto: str) -> str:

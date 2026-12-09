@@ -1,8 +1,8 @@
 from typing import List
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from pydantic import BaseModel, Field
-from app.core.config import GEMINI_API_KEY
+from app.core.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS, GEMINI_MODEL
 from app.schemas.chat import MessageItem, ModoOperacao
 
 
@@ -40,8 +40,14 @@ class LLMService:
     def __init__(self):
         if not GEMINI_API_KEY:
             raise ValueError("GEMINI_API_KEY não configurada no arquivo .env")
-        self.client = genai.Client(api_key=GEMINI_API_KEY)
-        self.model = "gemini-2.5-flash"
+        self.client = genai.Client(
+            api_key=GEMINI_API_KEY,
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(attempts=2)
+            ),
+        )
+        self.model = GEMINI_MODEL
+        self.models = GEMINI_FALLBACK_MODELS
 
     def analisar_incidente(
         self,
@@ -90,13 +96,23 @@ class LLMService:
             "as recomendações com um especialista ou equipe de segurança antes de aplicar em produção."
         )
 
-        response = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt_completo,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=SOCResponse,
-                temperature=0.3,
-            ),
-        )
-        return SOCResponse.model_validate_json(response.text)
+        ultimo_erro: Exception | None = None
+        for modelo in self.models:
+            try:
+                response = self.client.models.generate_content(
+                    model=modelo,
+                    contents=prompt_completo,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=SOCResponse,
+                        temperature=0.3,
+                    ),
+                )
+                return SOCResponse.model_validate_json(response.text)
+            except errors.APIError as e:
+                ultimo_erro = e
+                if e.code in (404, 429, 500, 502, 503, 504):
+                    continue
+                raise
+
+        raise ultimo_erro  # type: ignore[misc]
