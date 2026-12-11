@@ -59,3 +59,15 @@ def test_image_service_gerar_imagem(mock_requests_get):
 
     assert imagem_bytes.startswith(b"\x89PNG")
     mock_requests_get.assert_called_once()
+
+
+@patch("app.services.image_service.requests.get")
+def test_image_service_fallback_local_pillow(mock_requests_get):
+    """Testa se o ImageService gera um diagrama PNG local via Pillow quando a API externa falha."""
+    mock_requests_get.side_effect = RuntimeError("Sem internet ou timeout no Pollinations")
+
+    service = ImageService()
+    imagem_bytes = service.gerar_imagem("Isometric SOC firewall blocking brute force login attempts")
+
+    assert imagem_bytes.startswith(b"\x89PNG")
+    assert len(imagem_bytes) > 500
