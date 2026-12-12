@@ -1,6 +1,6 @@
-# SOCtinel — Copiloto Multimodal de Resposta a Incidentes e Conscientização
+# 🛡️ SOCtinel — Assistente Inteligente de Resposta a Incidentes e Conscientização
 
-> **Projeto Final (Capstone)** | Aprendizagem Profunda e IA Generativa — Jala University
+> **Projeto Final (Capstone)** | Disciplina: Aprendizagem Profunda e IA Generativa (CSAI-353) — Jala University
 
 ---
 
