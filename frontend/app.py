@@ -6,11 +6,10 @@ API_URL = "http://127.0.0.1:8000/api/v1"
 
 st.set_page_config(
     page_title="SOCtinel | Copiloto Blue Team",
-    page_icon="🛡️",
     layout="wide",
 )
 
-st.title("🛡️ SOCtinel — Copiloto Multimodal para Blue Team")
+st.title("SOCtinel — Copiloto Multimodal para Blue Team")
 st.caption(
     "Arquitetura RAG (ChromaDB) + Validação BERT/Gemini + LLM-as-a-Judge (NLI) | Alinhado ao NIST SP 800-61 e MITRE ATT&CK"
 )
@@ -21,7 +20,7 @@ if "mensagens" not in st.session_state:
 
 # Barra lateral de configurações e monitoramento
 with st.sidebar:
-    st.header("⚙️ Configurações da Sessão")
+    st.header("Configurações da Sessão")
 
     # Verifica saúde do backend e total de documentos indexados no ChromaDB
     try:
@@ -43,7 +42,7 @@ with st.sidebar:
 
     gerar_imagem = st.toggle("Gerar ilustração visual (Multimodal)", value=True)
 
-    if st.button("🗑️ Limpar Histórico da Sessão", use_container_width=True):
+    if st.button("Limpar Histórico da Sessão", use_container_width=True):
         st.session_state.mensagens = []
         st.rerun()
 
@@ -71,18 +70,18 @@ for msg in st.session_state.mensagens:
         if msg.get("auditoria"):
             aud = msg["auditoria"]
             with st.expander(
-                f"📊 Auditoria RAG & LLM-as-a-Judge | Score: {int(aud['score'] * 100)}% | Latência: {aud['latencia']}s"
+                f"Auditoria RAG & LLM-as-a-Judge | Score: {int(aud['score'] * 100)}% | Latência: {aud['latencia']}s"
             ):
                 st.markdown(f"**Veredito LLM-as-a-Judge:** {aud['justificativa_juiz']}")
                 st.markdown(
-                    f"- **Sustentação NLI (ChromaDB):** {'✅ Sim' if aud['nli'] else '⚠️ Não'}\n"
-                    f"- **Aderência ao Domínio:** {'✅ Sim' if aud['aderencia'] else '❌ Não'}\n"
-                    f"- **Acionabilidade:** {'✅ Sim' if aud['acionabilidade'] else '❌ Não'}"
+                    f"- **Sustentação NLI (ChromaDB):** {'Sim' if aud['nli'] else 'Não'}\n"
+                    f"- **Aderência ao Domínio:** {'Sim' if aud['aderencia'] else 'Não'}\n"
+                    f"- **Acionabilidade:** {'Sim' if aud['acionabilidade'] else 'Não'}"
                 )
                 if aud.get("chunks"):
                     st.markdown("**Documentos consultados no ChromaDB (Busca Semântica):**")
                     for c in aud["chunks"]:
-                        status_chunk = "✅ Aprovado" if c["aprovado"] else "❌ Rejeitado (distância > limiar)"
+                        status_chunk = "Aprovado" if c["aprovado"] else "Rejeitado (distância > limiar)"
                         st.text(f"• {c['fonte']} | Distância: {c['distancia']} ({status_chunk})")
 
 # Caixa de entrada do usuário
@@ -146,18 +145,18 @@ if prompt_usuario:
                     }
 
                     with st.expander(
-                        f"📊 Auditoria RAG & LLM-as-a-Judge | Score: {int(auditoria_info['score'] * 100)}% | Latência: {auditoria_info['latencia']}s"
+                        f"Auditoria RAG & LLM-as-a-Judge | Score: {int(auditoria_info['score'] * 100)}% | Latência: {auditoria_info['latencia']}s"
                     ):
                         st.markdown(f"**Veredito LLM-as-a-Judge:** {auditoria_info['justificativa_juiz']}")
                         st.markdown(
-                            f"- **Sustentação NLI (ChromaDB):** {'✅ Sim' if auditoria_info['nli'] else '⚠️ Não'}\n"
-                            f"- **Aderência ao Domínio:** {'✅ Sim' if auditoria_info['aderencia'] else '❌ Não'}\n"
-                            f"- **Acionabilidade:** {'✅ Sim' if auditoria_info['acionabilidade'] else '❌ Não'}"
+                            f"- **Sustentação NLI (ChromaDB):** {'Sim' if auditoria_info['nli'] else 'Não'}\n"
+                            f"- **Aderência ao Domínio:** {'Sim' if auditoria_info['aderencia'] else 'Não'}\n"
+                            f"- **Acionabilidade:** {'Sim' if auditoria_info['acionabilidade'] else 'Não'}"
                         )
                         if auditoria_info["chunks"]:
                             st.markdown("**Documentos consultados no ChromaDB (Busca Semântica):**")
                             for c in auditoria_info["chunks"]:
-                                status_chunk = "✅ Aprovado" if c["aprovado"] else "❌ Rejeitado (distância > limiar)"
+                                status_chunk = "Aprovado" if c["aprovado"] else "Rejeitado (distância > limiar)"
                                 st.text(f"• {c['fonte']} | Distância: {c['distancia']} ({status_chunk})")
 
                     st.session_state.mensagens.append(
@@ -173,8 +172,8 @@ if prompt_usuario:
 
                 elif resp.status_code == 400:
                     erro_detail = resp.json().get("detail", "Solicitação fora do escopo permitido.")
-                    st.warning(f"🛡️ {erro_detail}")
-                    st.session_state.mensagens.append({"role": "assistant", "content": f"🛡️ {erro_detail}"})
+                    st.warning(erro_detail)
+                    st.session_state.mensagens.append({"role": "assistant", "content": erro_detail})
                 else:
                     st.error(f"Erro na API ({resp.status_code}): {resp.text}")
 

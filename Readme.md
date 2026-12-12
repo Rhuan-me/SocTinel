@@ -1,4 +1,4 @@
-# 🛡️ SOCtinel — Copiloto Multimodal de Resposta a Incidentes e Conscientização
+# SOCtinel — Copiloto Multimodal de Resposta a Incidentes e Conscientização
 
 > **Projeto Final (Capstone)** | Aprendizagem Profunda e IA Generativa — Jala University
 
@@ -20,7 +20,7 @@ O sistema adota uma arquitetura em camadas desacoplada para separar responsabili
 ![Arquitetura do SOCtinel](docs/arquitetura.svg)
 
 <details>
-<summary>📄 Ver código Mermaid da arquitetura</summary>
+<summary>Ver código Mermaid da arquitetura</summary>
 
 ```mermaid
 flowchart TD
@@ -93,7 +93,7 @@ Abaixo está o caminho exato que os dados percorrem no código desde o momento e
    * Antes de devolver a resposta, uma segunda chamada independente (`temperature=0.0`) audita o texto gerado frente aos *chunks* do ChromaDB (**Natural Language Inference — NLI**), verificando combate a alucinações (`sustentado_no_contexto_nli`), `aderencia_dominio` e `acionabilidade`, consolidando o `score_geral` (`0.0` a `1.0`) e uma `justificativa_juiz`.
 
 7. **Renderização e Continuidade da Sessão (`frontend/app.py`):**
-   * O Streamlit exibe o texto formatado, a imagem gerada e o painel expansível **"📊 Auditoria RAG & LLM-as-a-Judge"** com score, latência, veredito NLI e documentos consultados, salvando o turno em `st.session_state.mensagens` para manter o contexto nas próximas perguntas.
+   * O Streamlit exibe o texto formatado, a imagem gerada e o painel expansível **"Auditoria RAG & LLM-as-a-Judge"** com score, latência, veredito NLI e documentos consultados, salvando o turno em `st.session_state.mensagens` para manter o contexto nas próximas perguntas.
 
 ---
 
@@ -104,7 +104,7 @@ O diagrama abaixo detalha em ordem cronológica as chamadas entre módulos e ser
 ![Diagrama de Sequência do SOCtinel](docs/sequencia.svg)
 
 <details>
-<summary>📄 Ver código Mermaid do diagrama de sequência</summary>
+<summary>Ver código Mermaid do diagrama de sequência</summary>
 
 ```mermaid
 sequenceDiagram
