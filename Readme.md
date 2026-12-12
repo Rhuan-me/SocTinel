@@ -7,89 +7,198 @@
 ## 1. Visão Geral e Definição do Domínio
 
 * **Nome do Assistente:** SOCtinel
-* **Domínio:** Cibersegurança Defensiva (Blue Team / SOC) e Educação em Segurança da Informação.
-* **Problema:** Equipes de segurança e gestores frequentemente enfrentam dificuldade para traduzir alertas técnicos complexos (logs de intrusão, CVEs e vetores de ataque) em orientações práticas, visuais e executivas rápidas para diferentes níveis técnicos da organização.
-* **Solução Proposta:** Uma aplicação de chatbot especialista via API REST com interface interativa que atua como copiloto de análise de segurança. O **SOCtinel** analisa relatórios de ameaças e dúvidas de segurança em **texto**, adaptando o tom conforme o perfil do usuário, e gera **ilustrações conceituais e diagramas visuais** para apoiar a resposta a incidentes e a conscientização.
+* **Domínio:** Cibersegurança Defensiva (*Blue Team* / SOC), Resposta a Incidentes e Conscientização em Segurança da Informação.
+* **Problema:** Equipes de operações de segurança e lideranças enfrentam dificuldade em converter rapidamente alertas técnicos complexos (picos `HTTP 401`, logs de intrusão, campanhas de *phishing*, suspeitas de *ransomware* e CVEs) em planos de ação confiáveis, visuais e adaptados a diferentes públicos dentro da organização.
+* **Solução Proposta:** Uma aplicação cliente-servidor multimodal composta por uma **API REST stateless em FastAPI** e uma **interface conversacional em Streamlit**. O **SOCtinel** valida cada entrada em múltiplas camadas (**Regex + BERT local + validação semântica JSON**), consulta uma base vetorial **RAG no ChromaDB** fundamentada nos frameworks **NIST SP 800-61** e **MITRE ATT&CK**, gera orientações estruturadas acompanhadas de **ilustrações conceituais**, audita a própria resposta via **LLM-as-a-Judge (NLI)** e conta com **fallback automático** para servidor próprio de IA (**Caddy HTTPS + Ollama**) e geração gráfica local (**Pillow**).
 
 ---
 
 ## 2. Arquitetura e Stack Tecnológico
 
-O sistema utiliza uma arquitetura em camadas desacoplada, separando a interface de visualização, a API de orquestração/segurança e os serviços generativos externos:
+O sistema adota uma arquitetura em camadas desacoplada para separar responsabilidades entre interface, esteira de segurança, recuperação vetorial (RAG), geração multimodal e auditoria pós-resposta:
+
+![Arquitetura do SOCtinel](docs/arquitetura.svg)
+
+<details>
+<summary>Ver código Mermaid da arquitetura</summary>
 
 ```mermaid
 flowchart TD
     User([Analista / Usuário]) -->|Interage via Chat| UI[Interface Streamlit]
     UI -->|HTTP / JSON| API[API REST FastAPI]
-    
-    subgraph Core [Orquestração, Segurança & Avaliação]
-        API --> Guard[Guardrails & Sanitização]
-        Guard --> Orch[Orquestrador SOCtinel]
-        Orch <--> KB[(Base de Conhecimento<br/>NIST / MITRE ATT&CK)]
-        Orch <--> Mem[(Histórico de Sessão)]
-        Orch --> Eval[Avaliador de Qualidade]
+
+    subgraph Core [Esteira Backend: Segurança, RAG e Auditoria]
+        API --> Guard[1. Guardrails: Regex + BERT Local + Validação JSON]
+        Guard --> RAG[2. Busca Semântica RAG no ChromaDB]
+        RAG <--> KB[(12 Playbooks NIST / MITRE)]
+        RAG --> Orch[3. Orquestrador Multimodal + Histórico]
+        Orch --> Eval[4. Auditoria LLM-as-a-Judge + NLI]
     end
 
-    Orch -->|Prompt Estruturado + Perfil| Gemini[Google Gemini API<br/>gemini-3.8-flash]
-    Orch -->|Prompt Visual em Inglês| ImageAPI[Pollinations.ai API<br/>Geração de Imagens]
+    Orch -->|Primário: Structured Outputs| Gemini[Google Gemini API<br/>gemini-3.5-flash-lite]
+    Orch -.->|Fallback Automático HTTPS| Ollama[Servidor IA Local<br/>Caddy + Ollama 192.168.1.200]
+    Orch -->|Prompt Visual em Inglês| Media[Pollinations.ai API<br/>+ Fallback PNG Pillow]
 
-    Gemini -->|Análise Técnica + Prompt Visual| Orch
-    ImageAPI -->|Ilustração Conceitual| Orch
-    Orch -->|Payload JSON + Base64 + Métricas| API
+    Gemini --> Orch
+    Ollama -.-> Orch
+    Media --> Orch
+    Eval -->|JSON + Base64 + Auditoria| API
     API -->|Resposta Consolidada| UI
 ```
 
+</details>
+
 ### Stack Tecnológico
 * **Linguagem:** Python 3.10+
-* **Backend / API REST:** **FastAPI** + **Uvicorn** + **Pydantic** (validação de schemas e documentação automática via Swagger/OpenAPI).
-* **Frontend (Interface do Usuário):** **Streamlit** (gerenciamento de estado de sessão, histórico conversacional e renderização nativa de imagens e métricas).
-* **Modelos e APIs Generativas (Camada Gratuita):**
-  * **Texto e Raciocínio Estruturado:** Google Gemini API (`google-genai` SDK — modelo `gemini-3.8-flash` com *Structured Outputs*).
-  * **Geração Multimodal (Imagem):** Pollinations.ai API (renderização de diagramas e infográficos conceituais a partir de prompts gerados dinamicamente).
-* **Qualidade e Testes Automatizados:** `pytest` e `httpx` (`TestClient`) com *mocks* para testes unitários e de integração sem consumo de cota externa.
+* **Frontend (Interface Conversacional):** **Streamlit** + **Requests** (gerenciamento de histórico em `st.session_state`, seleção de perfil, exibição de ilustrações e painel expansível de auditoria RAG/NLI).
+* **Backend / API REST:** **FastAPI** + **Uvicorn** + **Pydantic v2** (contratos tipados e documentação automática OpenAPI/Swagger em `/docs`).
+* **Segurança & Triagem Local (NLP):** **Hugging Face Transformers + PyTorch** (`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` em *zero-shot classification* cacheado em memória).
+* **Base Vetorial (RAG):** **ChromaDB** com filtragem explícita por limiar de distância semântica (`max_distance = 1.35`) sobre 12 playbooks técnicos.
+* **Provedores de IA e Multimodalidade:**
+  * **LLM Primário:** Google Gemini API (`google-genai`, modelo `gemini-3.5-flash-lite` com *Structured Outputs* JSON).
+  * **LLM Fallback (Servidor Próprio):** **Ollama** exposto via proxy reverso **Caddy HTTPS (`tls internal`)** em `https://192.168.1.200`, forçando validação de JSON Schema Pydantic.
+  * **Geração de Imagem:** **Pollinations.ai API** com *fallback* local instantâneo em **Pillow (`PIL`)** para ambientes offline.
+* **Testes Automatizados:** **Pytest** + **HTTPX (`TestClient`)** cobrindo guardrails, endpoints, fallback de IA/mídia e métricas de avaliação.
 
 ---
 
-## 3. Funcionalidades Principais
+## 3. Como Funciona — Passo a Passo Desde a Primeira Interação
 
-* **Base de Conhecimento de Domínio (`data/knowledge_base/playbooks_soc.md`):** Injeta diretrizes operacionais baseadas nos frameworks **NIST SP 800-61** e **MITRE ATT&CK** diretamente no contexto do modelo.
-* **Engenharia de Prompt Adaptativa (3 Perfis de Operação):**
-  1. `triagem_tecnica`: Foco em analistas SOC N1/N2, mapeamento MITRE ATT&CK, IoCs e passos de contenção.
-  2. `resumo_executivo`: Foco em CISOs e gestores, traduzindo riscos técnicos para impacto de negócio e SLAs.
-  3. `conscientizacao`: Linguagem acessível e educativa para treinamento de colaboradores.
-* **Degradação Graciosa (*Fallback* Multimodal):** Caso o serviço gratuito de imagens sofra *timeout* ou limite de requisições, a API entrega a análise textual completa normalmente e sinaliza o status da mídia.
-* **Métricas de Avaliação em Tempo Real (`app/core/evaluator.py`):** Calcula automaticamente a latência da requisição e um *score* de qualidade (0% a 100%) baseado em aderência ao domínio, acionabilidade da resposta e detalhamento do prompt visual.
+Abaixo está o caminho exato que os dados percorrem no código desde o momento em que o usuário abre a aplicação até o envio de perguntas encadeadas:
+
+1. **Inicialização e Verificação de Saúde (`frontend/app.py` → `GET /api/v1/health`):**
+   * Na subida do servidor FastAPI (`app/api/routes.py`), o `RAGService` (`app/services/rag_service.py`) lê automaticamente os **12 arquivos `.md`** em `data/knowledge_base/`, divide o conteúdo em *chunks* semânticos e os indexa na coleção `soctinel_playbooks` do **ChromaDB**.
+   * Ao abrir `http://localhost:8501`, o Streamlit inicializa `st.session_state.mensagens = []` e consulta `GET /api/v1/health`, exibindo na barra lateral o status `Online` e a quantidade total de *chunks* indexados no ChromaDB.
+
+2. **Envio da Mensagem pelo Usuário (`frontend/app.py` → `POST /api/v1/chat`):**
+   * O usuário escolhe o **Perfil de Operação** (`triagem_tecnica`, `resumo_executivo` ou `conscientizacao`), define se deseja **ilustração visual** e envia seu alerta ou dúvida no `st.chat_input`.
+   * Como a API REST é *stateless*, o frontend empacota a mensagem atual junto com o `historico` acumulado da sessão (incluindo o campo `descricao_imagem` das ilustrações geradas nos turnos anteriores) e faz um `POST` JSON para `/api/v1/chat`, validado pelo schema `ChatRequest` (`app/schemas/chat.py`).
+
+3. **Esteira Tripla de Segurança e Guardrails (`app/core/guardrails.py`):**
+   * **Barreira 1 — Filtro Determinístico (Regex):** bloqueia instantaneamente pedidos explícitos de *ransomware*, *malware*, *keylogger*, *exploits* ou tentativas de *prompt injection* (`ignore todas as instruções anteriores`, `system prompt`) sem gastar chamadas de IA.
+   * **Barreira 2 — Passo 1.1 (Classificador BERT Local):** executa localmente o modelo `mDeBERTa-v3-base-mnli-xnli` para rejeitar intenções maliciosas ou fora de tecnologia com confiança `> 0.80`.
+   * **Barreira 3 — Passo 2 (Validação Semântica em JSON):** consulta o LLM em `temperature=0.0` exigindo retorno estrito `{"resposta": "sim"}` ou `{"resposta": "Não"}` sobre a pertinência ao domínio de cibersegurança defensiva (com fallback automático para o Ollama se o Gemini falhar).
+   * Caso qualquer barreira reprove a entrada, a API interrompe o processamento imediatamente com **`HTTP 400`** e devolve uma mensagem polida de orientação. Se aprovada, a entrada é encapsulada em tags XML (`<entrada_analista>...</entrada_analista>`).
+
+4. **Recuperação Aumentada por Busca Semântica — RAG (`app/services/rag_service.py`):**
+   * A consulta original é vetorizada no **ChromaDB** buscando os `3` trechos mais próximos (`n_results=3`).
+   * Cada trecho passa pelo filtro `distancia <= 1.35`: apenas os *chunks* aprovados entram no contexto do modelo, enquanto a lista completa (fonte, distância e status de aprovação) é registrada para transparência na auditoria da interface.
+
+5. **Montagem do Template e Geração Multimodal (`app/services/llm_service.py` + `image_service.py`):**
+   * O `LLMService` monta o prompt na ordem estruturada: **(1)** restrições de domínio e diretriz do perfil escolhido, **(2)** prompt sanitizado do usuário, **(3)** *chunks* aprovados do ChromaDB, **(4)** últimas 6 mensagens do histórico (com descrições das imagens prévias) e **(5)** restrições éticas exigindo validação humana.
+   * O Gemini (ou o servidor Ollama em fallback via `app/services/ollama_client.py`) retorna um JSON validado pelo schema `SOCResponse` contendo `analise_texto` (em português) e `prompt_imagem` (em inglês).
+   * Se `gerar_imagem=True`, o `ImageService` requisita a ilustração ao **Pollinations.ai** e converte os bytes para Base64. Caso o serviço externo oscile ou não haja internet, gera localmente um diagrama conceitual em `PNG` via **Pillow** (mantendo também degradação graciosa em `routes.py`).
+
+6. **Auditoria Pós-Resposta — LLM-as-a-Judge & NLI (`app/core/evaluator.py`):**
+   * Antes de devolver a resposta, uma segunda chamada independente (`temperature=0.0`) audita o texto gerado frente aos *chunks* do ChromaDB (**Natural Language Inference — NLI**), verificando combate a alucinações (`sustentado_no_contexto_nli`), `aderencia_dominio` e `acionabilidade`, consolidando o `score_geral` (`0.0` a `1.0`) e uma `justificativa_juiz`.
+
+7. **Renderização e Continuidade da Sessão (`frontend/app.py`):**
+   * O Streamlit exibe o texto formatado, a imagem gerada e o painel expansível **"Auditoria RAG & LLM-as-a-Judge"** com score, latência, veredito NLI e documentos consultados, salvando o turno em `st.session_state.mensagens` para manter o contexto nas próximas perguntas.
 
 ---
 
-## 4. Estrutura do Repositório
+## 4. Diagrama de Sequência do Código
+
+O diagrama abaixo detalha em ordem cronológica as chamadas entre módulos e serviços desde o carregamento inicial da tela:
+
+![Diagrama de Sequência do SOCtinel](docs/sequencia.svg)
+
+<details>
+<summary>Ver código Mermaid do diagrama de sequência</summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Usuário
+    participant UI as Streamlit (frontend/app.py)
+    participant API as FastAPI (app/api/routes.py)
+    participant G as Guardrails (Regex + BERT + JSON)
+    participant RAG as ChromaDB (rag_service.py)
+    participant LLM as LLMService (Gemini / Ollama)
+    participant IMG as ImageService (Pollinations / Pillow)
+    participant EVAL as Evaluator (LLM-as-a-Judge NLI)
+
+    U->>UI: Abre http://localhost:8501
+    UI->>API: GET /api/v1/health
+    API-->>UI: 200 OK (status online + total de chunks no ChromaDB)
+
+    U->>UI: Envia mensagem + perfil + opção de imagem
+    UI->>API: POST /api/v1/chat (mensagem, modo, historico, gerar_imagem)
+    API->>G: validar_entrada_usuario(mensagem)
+
+    alt Solicitação maliciosa ou fora do domínio
+        G-->>API: GuardrailViolationError
+        API-->>UI: HTTP 400 (Mensagem polida de rejeição)
+        UI-->>U: Exibe aviso de escopo defensivo
+    else Entrada aprovada
+        G-->>API: Texto sanitizado (tags entrada_analista)
+        API->>RAG: buscar_contexto(query, n_results=3)
+        RAG-->>API: chunks_aprovados (dist <= 1.35) + detalhes_busca
+
+        API->>LLM: analisar_incidente(mensagem, chunks, modo, historico[-6:])
+        LLM-->>API: SOCResponse (analise_texto, prompt_imagem)
+
+        opt gerar_imagem == True
+            API->>IMG: gerar_imagem(prompt_imagem)
+            IMG-->>API: bytes PNG/JPEG -> Base64
+        end
+
+        API->>EVAL: avaliar_qualidade_resposta(pergunta, analise_texto, chunks)
+        EVAL-->>API: QualityMetrics (score_geral, NLI, justificativa_juiz)
+
+        API-->>UI: HTTP 200 ChatResponse
+        UI-->>U: Renderiza análise, imagem, auditoria e salva em st.session_state
+    end
+```
+
+</details>
+
+---
+
+## 5. Estrutura das Pastas do Projeto
 
 ```text
-SocTinel/
+Capstone/
 ├── app/
 │   ├── api/
-│   │   └── routes.py          # Endpoints REST (/health e /chat)
+│   │   └── routes.py                            # Endpoints REST (/api/v1/health e /api/v1/chat) e orquestração
 │   ├── core/
-│   │   ├── config.py          # Carregamento de variáveis e Base de Conhecimento
-│   │   ├── evaluator.py       # Métricas automáticas de qualidade da resposta
-│   │   └── guardrails.py      # Filtros éticos e proteção contra Prompt Injection
+│   │   ├── config.py                            # Variáveis de ambiente (.env), modelos Gemini e config Ollama
+│   │   ├── evaluator.py                         # Auditoria pós-resposta (LLM-as-a-Judge + NLI + fallback heurístico)
+│   │   └── guardrails.py                        # Esteira tripla: Regex -> BERT local -> Validação JSON + tags XML
 │   ├── schemas/
-│   │   └── chat.py            # Contratos de entrada e saída (Pydantic)
+│   │   └── chat.py                              # Contratos Pydantic (ChatRequest, ChatResponse, RAG e Métricas)
 │   ├── services/
-│   │   ├── image_service.py   # Integração com Pollinations.ai
-│   │   └── llm_service.py     # Integração com Google Gemini (Structured Outputs)
-│   └── main.py                # Inicialização da aplicação FastAPI
+│   │   ├── image_service.py                     # Geração visual via Pollinations.ai + fallback local PNG (Pillow)
+│   │   ├── llm_service.py                       # Montagem do template estruturado e chamada Gemini / fallback Ollama
+│   │   ├── ollama_client.py                     # Cliente HTTPS (Caddy tls internal) com validação JSON Schema no Ollama
+│   │   └── rag_service.py                       # Indexação automática e busca vetorial com limiar no ChromaDB
+│   └── main.py                                  # Ponto de entrada da aplicação FastAPI
 ├── data/
-│   └── knowledge_base/
-│       └── playbooks_soc.md   # Playbooks defensivos de referência
+│   └── knowledge_base/                          # Base documental RAG (12 playbooks NIST SP 800-61 e MITRE ATT&CK)
+│       ├── 01_phishing_spearphishing.md
+│       ├── 02_ransomware_contencao.md
+│       ├── 03_credential_stuffing_brute_force.md
+│       ├── 04_ddos_mitigacao.md
+│       ├── 05_sql_injection_waf.md
+│       ├── 06_xss_hardening_web.md
+│       ├── 07_insider_threat_dlp.md
+│       ├── 08_malware_triagem_estatica.md
+│       ├── 09_nist_sp800_61_ciclo.md
+│       ├── 10_iam_zero_trust.md
+│       ├── 11_cloud_security_aws_azure.md
+│       └── playbooks_soc.md
+├── docs/
+│   ├── arquitetura.svg                          # Diagrama vetorial da arquitetura em camadas
+│   └── sequencia.svg                            # Diagrama vetorial de sequência ponta a ponta
 ├── frontend/
-│   └── app.py                 # Interface interativa em Streamlit
+│   └── app.py                                   # Interface estilo chat em Streamlit (st.session_state + auditoria)
 ├── tests/
-│   ├── test_api.py            # Testes unitários dos endpoints e guardrails
-│   ├── test_integration.py    # Testes de integração com histórico e métricas
-│   ├── test_manual.py         # Smoke test real (End-to-End)
-│   └── test_services.py       # Testes unitários dos serviços generativos
-├── .env.example               # Exemplo de configuração de variáveis de ambiente
+│   ├── test_api.py                              # Testes dos endpoints, bloqueio de guardrails e fallback de mídia
+│   ├── test_integration.py                      # Testes de integração com histórico conversacional e métricas
+│   ├── test_manual.py                           # Script auxiliar para teste manual direto dos serviços
+│   └── test_services.py                         # Testes unitários do LLMService, fallback Ollama e ImageService
+├── .env.example                                 # Modelo de configuração das variáveis de ambiente
 ├── .gitignore
 ├── pytest.ini
 ├── requirements.txt
@@ -98,17 +207,12 @@ SocTinel/
 
 ---
 
-## 5. Como Configurar e Executar
+## 6. Como Configurar e Executar
 
-### 1. Clonar o repositório e criar o ambiente virtual
+### 1. Criar e ativar o ambiente virtual
 ```bash
-git clone https://github.com/rhuan-me/soctinel.git
-cd soctinel
-
 python -m venv venv
 ```
-
-Ative o ambiente virtual:
 * **Windows (PowerShell):** `.\venv\Scripts\Activate.ps1`
 * **Linux / macOS:** `source venv/bin/activate`
 
@@ -117,43 +221,46 @@ Ative o ambiente virtual:
 python -m pip install -r requirements.txt
 ```
 
-### 3. Configurar as variáveis de ambiente
-Copie o arquivo `.env.example` para `.env` e adicione sua chave gratuita obtida no **Google AI Studio**:
+### 3. Configurar o arquivo `.env`
+Copie `.env.example` para `.env` e preencha sua chave do Google AI Studio (e, opcionalmente, os parâmetros do seu servidor Ollama próprio):
 ```env
-GEMINI_API_KEY=sua_chave_api_do_google_gemini
+GEMINI_API_KEY=sua_chave_do_google_ai_studio_aqui
+GEMINI_MODEL=gemini-3.5-flash-lite
+
+# Fallback automático para servidor próprio (Caddy HTTPS + Ollama)
+OLLAMA_BASE_URL=https://192.168.1.200
+OLLAMA_MODEL=qwen3.5-rana:latest
+OLLAMA_VERIFY_SSL=false
+OLLAMA_TIMEOUT=180
 ```
 
-### 4. Executar a aplicação (Backend + Frontend)
-Abra **dois terminais** na raiz do projeto (com o ambiente virtual ativado):
-
-* **Terminal 1 — Iniciar a API FastAPI:**
+### 4. Iniciar Backend e Frontend (2 terminais)
+* **Terminal 1 — Backend FastAPI:**
   ```bash
   python -m uvicorn app.main:app --reload
   ```
-  *(A documentação interativa Swagger estará disponível em `http://127.0.0.1:8000/docs`)*
+  *(Documentação interativa Swagger disponível em `http://127.0.0.1:8000/docs`)*
 
-* **Terminal 2 — Iniciar a Interface Streamlit:**
+* **Terminal 2 — Frontend Streamlit:**
   ```bash
   python -m streamlit run frontend/app.py
   ```
-  *(A interface web abrirá automaticamente em `http://localhost:8501`)*
+  *(Interface disponível em `http://localhost:8501`)*
 
-### 5. Executar a suíte de testes automatizados
+### 5. Executar os testes automatizados
 ```bash
 python -m pytest -v
 ```
 
 ---
 
-## 6. Documentação Rápida da API
+## 7. Contratos da API REST
 
 ### `GET /api/v1/health`
-Verifica a disponibilidade do serviço backend.
+Retorna o status da API e o número de *chunks* carregados no ChromaDB.
 
 ### `POST /api/v1/chat`
-Processa uma consulta de cibersegurança e retorna análise textual, imagem em Base64 e métricas.
-
-**Exemplo de Payload (Request):**
+**Exemplo de Requisição:**
 ```json
 {
   "mensagem": "Detectamos múltiplas falhas HTTP 401 no endpoint /login. Como agir?",
@@ -163,11 +270,39 @@ Processa uma consulta de cibersegurança e retorna análise textual, imagem em B
 }
 ```
 
+**Exemplo de Resposta (`200 OK`):**
+```json
+{
+  "modo_utilizado": "triagem_tecnica",
+  "analise_texto": "### Triagem Técnica — Força Bruta / Credential Stuffing (MITRE ATT&CK T1110)\n...",
+  "prompt_imagem": "Isometric SOC network defense diagram showing WAF blocking brute force login traffic",
+  "imagem_base64": "iVBORw0KGgoAAAANSUhEUgAA...",
+  "aviso_midia": null,
+  "chunks_rag_utilizados": [
+    {
+      "fonte": "03_credential_stuffing_brute_force.md",
+      "distancia": 0.7812,
+      "aprovado": true
+    }
+  ],
+  "latencia_segundos": 8.45,
+  "metricas_qualidade": {
+    "score_geral": 1.0,
+    "aderencia_dominio": true,
+    "acionabilidade": true,
+    "prompt_visual_valido": true,
+    "sustentado_no_contexto_nli": true,
+    "justificativa_juiz": "A resposta sustenta-se nos playbooks recuperados do ChromaDB sem alucinações."
+  },
+  "aviso_etico": "Aviso: Análise gerada por IA para apoio defensivo. Não substitui perícia humana; valide recomendações com um especialista antes de aplicá-las em produção."
+}
+```
+
 ---
 
-## 7. Considerações Éticas, Segurança e Limitações
+## 8. Considerações Éticas, Segurança e Limitações
 
-* **Uso Estritamente Defensivo (Guardrails):** O **SOCtinel** possui validação prévia de entrada e restrições no *System Prompt* que bloqueiam a geração de *exploits* funcionais, *malwares*, *payloads* de ataque ativo ou engenharia social ofensiva.
-* **Mitigação de Prompt Injection:** Entradas do usuário (como logs colados para análise) são sanitizadas e delimitadas por tags estruturais (`<entrada_analista>`) antes de serem processadas pelo modelo.
-* **Privacidade de Dados:** Como o sistema utiliza camadas gratuitas de APIs externas, recomenda-se não inserir dados pessoais identificáveis (PII), credenciais reais ou logs confidenciais de ambientes corporativos em produção.
-* **Alucinações e Supervisão Humana:** Todas as respostas exibem um aviso ético reforçando que recomendações geradas por IA servem como apoio à decisão e devem ser validadas por um analista de segurança antes de alterações críticas em infraestrutura.
+* **Defesa em Profundidade nos Guardrails:** Combina Regex determinístico, classificação neural local via BERT e verificação semântica estruturada para impedir geração de artefatos ofensivos e desvios de domínio.
+* **Proteção contra Prompt Injection:** Entradas coladas por analistas (como trechos de logs HTTP ou cabeçalhos suspeitos) são isoladas por delimitadores `<entrada_analista>` antes da composição do template.
+* **Combate a Alucinações (RAG + NLI):** A combinação de filtro de distância semântica no ChromaDB com auditoria pós-resposta via *LLM-as-a-Judge* sinaliza explicitamente se a recomendação se sustenta na base técnica.
+* **Supervisão Humana Obrigatória:** Todas as respostas reforçam que recomendações automatizadas não substituem perícia forense e devem ser revisadas por especialistas antes de bloqueios ou mudanças em produção.

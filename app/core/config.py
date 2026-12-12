@@ -5,12 +5,24 @@ from dotenv import load_dotenv
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_FALLBACK_MODELS = list(
+    dict.fromkeys([GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"])
+)
+
+# Fallback para servidor próprio de IA (Ollama atrás do Caddy em https://192.168.1.200 com tls internal)
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "https://192.168.1.200").strip()
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5-rana:latest").strip()
+OLLAMA_VERIFY_SSL = os.getenv("OLLAMA_VERIFY_SSL", "false").strip().lower() in ("1", "true", "yes")
+OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "180"))
+
 
 def carregar_base_conhecimento() -> str:
     caminho = Path("data/knowledge_base/playbooks_soc.md")
     if caminho.exists():
         return caminho.read_text(encoding="utf-8")
     return ""
+
 
 KNOWLEDGE_BASE = carregar_base_conhecimento()
 

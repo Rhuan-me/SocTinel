@@ -2,9 +2,10 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from app.main import app
 from app.services.llm_service import SOCResponse
-from app.core.evaluator import avaliar_qualidade_resposta
+from app.core.evaluator import _avaliacao_heuristica_fallback
 
 client = TestClient(app)
+
 
 def test_evaluator_metricas_alta_qualidade():
     """Valida se uma resposta técnica completa atinge score máximo (1.0)."""
@@ -16,16 +17,26 @@ def test_evaluator_metricas_alta_qualidade():
     )
     prompt_img = "Clean isometric network security diagram showing email gateway blocking phishing attack"
 
-    metricas = avaliar_qualidade_resposta(texto, prompt_img, modo="triagem_tecnica")
+    metricas = _avaliacao_heuristica_fallback(
+        analise_texto=texto,
+        prompt_imagem=prompt_img,
+        chunks_contexto=["[Fonte: 01_phishing_spearphishing.md] Verificar SPF DKIM DMARC"],
+        modo="triagem_tecnica",
+    )
     assert metricas.score_geral == 1.0
     assert metricas.aderencia_dominio is True
     assert metricas.acionabilidade is True
     assert metricas.prompt_visual_valido is True
 
+
+@patch("app.api.routes.validar_entrada_usuario", side_effect=lambda txt: f"<entrada_analista>\n{txt}\n</entrada_analista>")
+@patch("app.api.routes.avaliar_qualidade_resposta")
 @patch("app.api.routes.ImageService.gerar_imagem")
 @patch("app.api.routes.LLMService.analisar_incidente")
-def test_fluxo_investigacao_com_historico_e_metricas(mock_analisar, mock_gerar_imagem):
-    """Testa integração ponta a ponta com histórico de conversa, imagem e métricas."""
+def test_fluxo_investigacao_com_historico_e_metricas(
+    mock_analisar, mock_gerar_imagem, mock_avaliar, _mock_guardrail
+):
+    """Testa integração ponta a ponta com histórico de conversa, RAG, imagem e métricas."""
     mock_analisar.return_value = SOCResponse(
         analise_texto=(
             "Com base no alerta anterior, recomendamos:\n"
@@ -35,6 +46,12 @@ def test_fluxo_investigacao_com_historico_e_metricas(mock_analisar, mock_gerar_i
         prompt_imagem="Isometric SOC firewall blocking malicious IP traffic vector illustration",
     )
     mock_gerar_imagem.return_value = b"\x89PNG_valid_bytes"
+    mock_avaliar.return_value = _avaliacao_heuristica_fallback(
+        analise_texto=mock_analisar.return_value.analise_texto,
+        prompt_imagem=mock_analisar.return_value.prompt_imagem,
+        chunks_contexto=[],
+        modo="triagem_tecnica",
+    )
 
     historico_previo = [
         {"role": "user", "content": "Detectamos múltiplas falhas HTTP 401 no endpoint /login."},

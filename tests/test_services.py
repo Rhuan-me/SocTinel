@@ -28,6 +28,24 @@ def test_llm_service_analisar_incidente(mock_genai_client):
     assert resultado.prompt_imagem == "Network isolation diagram in SOC"
 
 
+@patch("app.services.llm_service.gerar_json_ollama")
+@patch("app.services.llm_service.genai.Client")
+def test_llm_service_fallback_ollama(mock_genai_client, mock_ollama):
+    """Testa se o LLMService aciona automaticamente o servidor Ollama quando o Gemini falha."""
+    mock_genai_client.return_value.models.generate_content.side_effect = RuntimeError("Gemini indisponível")
+    mock_ollama.return_value = SOCResponse(
+        analise_texto="Resposta gerada via servidor Ollama local com contenção EDR.",
+        prompt_imagem="Local SOC server architecture diagram with firewall and EDR",
+    )
+
+    service = LLMService()
+    resultado = service.analisar_incidente("Como conter um ransomware?")
+
+    assert isinstance(resultado, SOCResponse)
+    assert "servidor Ollama" in resultado.analise_texto
+    mock_ollama.assert_called_once()
+
+
 @patch("app.services.image_service.requests.get")
 def test_image_service_gerar_imagem(mock_requests_get):
     """Testa se o ImageService codifica a URL corretamente e retorna os bytes da imagem."""
@@ -41,3 +59,15 @@ def test_image_service_gerar_imagem(mock_requests_get):
 
     assert imagem_bytes.startswith(b"\x89PNG")
     mock_requests_get.assert_called_once()
+
+
+@patch("app.services.image_service.requests.get")
+def test_image_service_fallback_local_pillow(mock_requests_get):
+    """Testa se o ImageService gera um diagrama PNG local via Pillow quando a API externa falha."""
+    mock_requests_get.side_effect = RuntimeError("Sem internet ou timeout no Pollinations")
+
+    service = ImageService()
+    imagem_bytes = service.gerar_imagem("Isometric SOC firewall blocking brute force login attempts")
+
+    assert imagem_bytes.startswith(b"\x89PNG")
+    assert len(imagem_bytes) > 500

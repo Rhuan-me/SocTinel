@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 690" width="1080" height="690" font-family="Segoe UI, Arial, Helvetica, sans-serif">
+  <defs>
+    <marker id="s-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="s-ret" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+    </marker>
+    <marker id="s-err" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+    </marker>
+  </defs>
+
+  <!-- Fundo -->
+  <rect width="1080" height="690" rx="14" fill="#0f172a"/>
+  <rect x="10" y="10" width="1060" height="670" rx="10" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <text x="540" y="36" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="bold">
+    Diagrama de Sequência — Ciclo Completo de Interação no SOCtinel
+  </text>
+
+  <!-- Atores / Lifelines (x = 75, 225, 385, 550, 710, 865, 1005) -->
+  <g font-size="11" font-weight="bold" text-anchor="middle" fill="#f8fafc">
+    <rect x="25" y="52" width="100" height="44" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="75" y="72">Usuário</text>
+    <text x="75" y="87" fill="#94a3b8" font-size="9" font-weight="normal">Analista / Gestor</text>
+
+    <rect x="165" y="52" width="120" height="44" rx="6" fill="#172554" stroke="#60a5fa" stroke-width="1.8"/>
+    <text x="225" y="72">Streamlit UI</text>
+    <text x="225" y="87" fill="#93c5fd" font-size="9" font-weight="normal">frontend/app.py</text>
+
+    <rect x="325" y="52" width="120" height="44" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="385" y="72">FastAPI</text>
+    <text x="385" y="87" fill="#94a3b8" font-size="9" font-weight="normal">api/routes.py</text>
+
+    <rect x="485" y="52" width="130" height="44" rx="6" fill="#1e293b" stroke="#f59e0b" stroke-width="1.8"/>
+    <text x="550" y="72">Guardrails</text>
+    <text x="550" y="87" fill="#fde68a" font-size="9" font-weight="normal">Regex + BERT + IA</text>
+
+    <rect x="650" y="52" width="120" height="44" rx="6" fill="#1e293b" stroke="#818cf8" stroke-width="1.8"/>
+    <text x="710" y="72">ChromaDB</text>
+    <text x="710" y="87" fill="#c7d2fe" font-size="9" font-weight="normal">rag_service.py</text>
+
+    <rect x="805" y="52" width="120" height="44" rx="6" fill="#172554" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="865" y="72">LLMService</text>
+    <text x="865" y="87" fill="#7dd3fc" font-size="9" font-weight="normal">Gemini / Ollama</text>
+
+    <rect x="945" y="52" width="115" height="44" rx="6" fill="#064e3b" stroke="#34d399" stroke-width="1.8"/>
+    <text x="1002" y="72">Imagem &amp; Juiz</text>
+    <text x="1002" y="87" fill="#6ee7b7" font-size="9" font-weight="normal">Image + Evaluator</text>
+  </g>
+
+  <!-- Linhas verticais (Lifelines) -->
+  <g stroke="#334155" stroke-width="1.5" stroke-dasharray="5,5">
+    <line x1="75" y1="96" x2="75" y2="655"/>
+    <line x1="225" y1="96" x2="225" y2="655"/>
+    <line x1="385" y1="96" x2="385" y2="655"/>
+    <line x1="550" y1="96" x2="550" y2="655"/>
+    <line x1="710" y1="96" x2="710" y2="655"/>
+    <line x1="865" y1="96" x2="865" y2="655"/>
+    <line x1="1002" y1="96" x2="1002" y2="655"/>
+  </g>
+
+  <!-- 1. Abertura da tela e Health Check -->
+  <line x1="75" y1="122" x2="220" y2="122" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="148" y="116" text-anchor="middle" fill="#e2e8f0" font-size="10">1. Acessa http://localhost:8501</text>
+
+  <line x1="225" y1="142" x2="380" y2="142" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="305" y="136" text-anchor="middle" fill="#cbd5e1" font-size="10">GET /api/v1/health</text>
+
+  <line x1="385" y1="162" x2="230" y2="162" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#s-ret)"/>
+  <text x="305" y="156" text-anchor="middle" fill="#6ee7b7" font-size="9.5">200 OK (status online + chunks indexados)</text>
+
+  <!-- 2. Envio da mensagem no chat -->
+  <line x1="75" y1="194" x2="220" y2="194" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="148" y="188" text-anchor="middle" fill="#e2e8f0" font-size="10">2. Digita alerta + escolhe perfil</text>
+
+  <line x1="225" y1="216" x2="380" y2="216" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="305" y="210" text-anchor="middle" fill="#e2e8f0" font-size="10">POST /api/v1/chat (msg + modo + hist)</text>
+
+  <!-- 3. Esteira de Guardrails -->
+  <line x1="385" y1="244" x2="545" y2="244" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="467" y="238" text-anchor="middle" fill="#fde68a" font-size="10">3. Regex -&gt; BERT Local -&gt; Domínio JSON</text>
+
+  <!-- Bloco ALT: Bloqueio 400 -->
+  <rect x="60" y="258" width="510" height="44" rx="6" fill="#2a1215" fill-opacity="0.7" stroke="#ef4444" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="72" y="273" fill="#fca5a5" font-size="9.5" font-weight="bold">[ALT: Ofensivo ou fora de escopo]</text>
+  <line x1="550" y1="288" x2="80" y2="288" stroke="#f87171" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#s-err)"/>
+  <text x="320" y="283" text-anchor="middle" fill="#fecaca" font-size="9.5">HTTP 400 — Rejeição polida (interrompe antes do RAG)</text>
+
+  <!-- Retorno Guardrails Aprovado -->
+  <line x1="550" y1="324" x2="390" y2="324" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#s-ret)"/>
+  <text x="468" y="318" text-anchor="middle" fill="#6ee7b7" font-size="10">4. Texto aprovado em &lt;entrada_analista&gt;</text>
+
+  <!-- 5. Busca Semântica RAG ChromaDB -->
+  <line x1="385" y1="358" x2="705" y2="358" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="547" y="352" text-anchor="middle" fill="#c7d2fe" font-size="10">5. buscar_contexto(query, n_results=3, max_distance=1.35)</text>
+
+  <line x1="710" y1="384" x2="390" y2="384" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#s-ret)"/>
+  <text x="547" y="378" text-anchor="middle" fill="#6ee7b7" font-size="10">6. Chunks aprovados + metadados de distância</text>
+
+  <!-- 7. Geração Principal LLMService -->
+  <line x1="385" y1="420" x2="860" y2="420" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="625" y="414" text-anchor="middle" fill="#7dd3fc" font-size="10">7. analisar_incidente(template + chunks RAG + histórico[-6:])</text>
+
+  <line x1="865" y1="448" x2="390" y2="448" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#s-ret)"/>
+  <text x="625" y="442" text-anchor="middle" fill="#6ee7b7" font-size="10">8. JSON estruturado: analise_texto (PT-BR) + prompt_imagem (EN)</text>
+
+  <!-- 9. Geração de Imagem Multimodal -->
+  <line x1="385" y1="484" x2="997" y2="484" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="690" y="478" text-anchor="middle" fill="#e2e8f0" font-size="10">9. gerar_imagem(prompt_imagem) [se gerar_imagem=True]</text>
+
+  <line x1="1002" y1="510" x2="390" y2="510" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#s-ret)"/>
+  <text x="690" y="504" text-anchor="middle" fill="#6ee7b7" font-size="10">10. Bytes da ilustração (Pollinations.ai ou Fallback PNG) -&gt; Base64</text>
+
+  <!-- 11. Auditoria LLM-as-a-Judge + NLI -->
+  <line x1="385" y1="546" x2="997" y2="546" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#s-arr)"/>
+  <text x="690" y="540" text-anchor="middle" fill="#a7f3d0" font-size="10">11. avaliar_qualidade_resposta(pergunta, resposta, chunks RAG) [LLM-as-a-Judge NLI]</text>
+
+  <line x1="1002" y1="572" x2="390" y2="572" stroke="#34d399" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#s-ret)"/>
+  <text x="690" y="566" text-anchor="middle" fill="#6ee7b7" font-size="10">12. QualityMetrics (score_geral, sustentado_nli, justificativa_juiz)</text>
+
+  <!-- 13. Retorno Final ao Frontend e Usuário -->
+  <line x1="385" y1="608" x2="230" y2="608" stroke="#34d399" stroke-width="2" marker-end="url(#s-ret)"/>
+  <text x="307" y="602" text-anchor="middle" fill="#6ee7b7" font-size="10">13. HTTP 200 ChatResponse</text>
+
+  <line x1="225" y1="636" x2="80" y2="636" stroke="#34d399" stroke-width="2" marker-end="url(#s-ret)"/>
+  <text x="152" y="630" text-anchor="middle" fill="#e2e8f0" font-size="9.5">14. Exibe resposta + salva sessão</text>
+</svg>
